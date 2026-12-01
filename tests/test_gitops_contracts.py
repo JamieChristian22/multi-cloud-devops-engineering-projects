@@ -20,11 +20,17 @@ class GitOpsContracts(unittest.TestCase):
         manifest = load(GITOPS / "argocd/applicationset.yaml")
         self.assertEqual(manifest["kind"], "ApplicationSet")
         generators = manifest["spec"]["generators"]
-        actual = {entry["environment"] for gen in generators for entry in gen["list"]["elements"]}
-        self.assertEqual(actual, set(ENVIRONMENTS))
-        src = manifest["spec"]["template"]["spec"]["source"]
+        actual = [entry["environment"] for gen in generators for entry in gen["list"]["elements"]]
+        self.assertCountEqual(actual, ENVIRONMENTS)
+        template = manifest["spec"]["template"]["spec"]
+        src = template["source"]
         self.assertEqual(src["repoURL"], PUBLIC_REPOSITORY)
-        self.assertIn("{{environment}}", src["path"])
+        self.assertEqual(src["path"], "04-argocd-gitops-platform/apps/devops-api/overlays/{{environment}}")
+        self.assertEqual(template["destination"]["namespace"], "devops-{{environment}}")
+        for env in ENVIRONMENTS:
+            with self.subTest(env=env):
+                rendered_path = src["path"].replace("{{environment}}", env)
+                self.assertTrue((ROOT / rendered_path / "kustomization.yaml").is_file())
 
     def test_all_overlays_reference_real_files(self):
         base = GITOPS / "apps/devops-api"
@@ -51,7 +57,9 @@ class GitOpsContracts(unittest.TestCase):
         self.assertEqual(root["kind"], "Application")
         source = root["spec"]["source"]
         self.assertEqual(source["repoURL"], PUBLIC_REPOSITORY)
-        self.assertTrue((ROOT / source["path"]).is_dir())
+        self.assertEqual(source["path"], "04-argocd-gitops-platform/argocd")
+        self.assertTrue((ROOT / source["path"] / "applicationset.yaml").is_file())
+        self.assertEqual(root["spec"]["destination"]["namespace"], "argocd")
 
 
 if __name__ == "__main__":
